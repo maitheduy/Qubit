@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Interactive Bloch Sphere</title>
+    <style>
+        body { margin: 0; font-family: monospace; background-color: #111; color: #fff; }
+        #container { width: 100%; height: 100vh; }
+        #controls {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            padding: 10px;
+            background: rgba(0,0,0,0.5);
+            border-radius: 5px;
+        }
+        label { display: block; margin-bottom: 5px; }
+        input[type="range"] { width: 200px; }
+        #state-display {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            padding: 10px;
+            background: rgba(0,0,0,0.7);
+            border-radius: 5px;
+            font-size: 1.1em;
+        }
+    </style>
+</head>
+<body>
+    <div id="container"></div>
+    <div id="controls">
+        <label for="theta-slider">Góc &Phi; (Polar Angle): <span id="theta-value">90</span>°</label>
+        <input type="range" id="theta-slider" min="0" max="180" value="90" step="1">
+
+        <label for="phi-slider">Góc &theta; (Azimuthal Angle): <span id="phi-value">0</span>°</label>
+        <input type="range" id="phi-slider" min="0" max="360" value="0" step="1">
+    </div>
+    <div id="state-display">
+        |&psi;&rangle; = 0.71|0&rangle; + 0.71|1&rangle;
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // --- SETUP ---
+        const container = document.getElementById('container');
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        container.appendChild(renderer.domElement);
+        camera.position.z = 3;
+
+        // --- LIGHTS ---
+        const ambientLight = new THREE.AmbientLight(0x404040);
+        scene.add(ambientLight);
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        directionalLight.position.set(1, 1, 1);
+        scene.add(directionalLight);
+
+        // --- BLOCH SPHERE ---
+        const sphereGeometry = new THREE.SphereGeometry(1, 32, 32);
+        const sphereMaterial = new THREE.MeshPhongMaterial({
+            color: 0xaaaaaa,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.2
+        });
+        const sphere = new THREE.Mesh(sphereGeometry, sphereMaterial);
+        scene.add(sphere);
+
+        // --- AXES ---
+        function createAxis(direction, color) {
+            const material = new THREE.LineBasicMaterial({ color: color });
+            const points = [new THREE.Vector3(0, 0, 0), direction.multiplyScalar(1.2)];
+            const geometry = new THREE.BufferGeometry().setFromPoints(points);
+            return new THREE.Line(geometry, material);
+        }
+        scene.add(createAxis(new THREE.Vector3(1, 0, 0), 0xff0000)); // X axis - Red
+        scene.add(createAxis(new THREE.Vector3(0, 1, 0), 0x00ff00)); // Y axis - Green
+        scene.add(createAxis(new THREE.Vector3(0, 0, 1), 0x0000ff)); // Z axis - Blue
+        
+        // --- STATE VECTOR (The Arrow) ---
+        const arrowOrigin = new THREE.Vector3(0, 0, 0);
+        let arrowDir = new THREE.Vector3(1, 0, 0);
+        const arrow = new THREE.ArrowHelper(arrowDir, arrowOrigin, 1, 0xff00ff, 0.1, 0.05); // Magenta
+        scene.add(arrow);
+
+        // --- UI & CONTROLS ---
+        const thetaSlider = document.getElementById('theta-slider');
+        const phiSlider = document.getElementById('phi-slider');
+        const thetaValueSpan = document.getElementById('theta-value');
+        const phiValueSpan = document.getElementById('phi-value');
+        const stateDisplay = document.getElementById('state-display');
+
+        function toComplexString(real, imag) {
+            if (Math.abs(imag) < 1e-4) return real.toFixed(2);
+            const sign = imag > 0 ? '+' : '-';
+            return `(${real.toFixed(2)} ${sign} ${Math.abs(imag).toFixed(2)}i)`;
+        }
+
+        function updateState() {
+            // Read values from sliders (degrees) and convert to radians
+            const theta = (thetaSlider.value / 180) * Math.PI; // 0 to PI
+            const phi = (phiSlider.value / 360) * (2 * Math.PI); // 0 to 2PI
+
+            // Update text display for angles
+            thetaValueSpan.innerText = thetaSlider.value;
+            phiValueSpan.innerText = phiSlider.value;
+
+            // --- The Core Logic: Mapping Angles to the Sphere and State ---
+
+            // 1. Convert Spherical coordinates (angles) to Cartesian (x, y, z) for the arrow
+            const x = Math.sin(theta) * Math.cos(phi);
+            const y = Math.sin(theta) * Math.sin(phi);
+            const z = Math.cos(theta);
+            
+            arrow.setDirection(new THREE.Vector3(x, y, z));
+
+            // 2. Calculate complex amplitudes for the state |ψ⟩
+            // Note the theta/2 as per the standard Bloch sphere representation
+            const alpha_real = Math.cos(theta / 2);
+            
+            const beta_real = Math.sin(theta / 2) * Math.cos(phi);
+            const beta_imag = Math.sin(theta / 2) * Math.sin(phi);
+
+            // 3. Update the state string display
+            const alphaStr = alpha_real.toFixed(2);
+            const betaStr = toComplexString(beta_real, beta_imag);
+            stateDisplay.innerHTML = `|&psi;&rangle; = ${alphaStr}|0&rangle; + ${betaStr}|1&rangle;`;
+        }
+
+        thetaSlider.addEventListener('input', updateState);
+        phiSlider.addEventListener('input', updateState);
+
+        // --- ANIMATION LOOP ---
+        function animate() {
+            requestAnimationFrame(animate);
+            // Add rotation for better visualization
+            sphere.rotation.y += 0.001;
+            scene.children.forEach(child => {
+                if (child.type === 'Line') {
+                    child.rotation.y += 0.001;
+                }
+            });
+            renderer.render(scene, camera);
+        }
+
+        // Initial call
+        updateState();
+        animate();
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
